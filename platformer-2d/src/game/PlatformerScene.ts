@@ -24,6 +24,7 @@ export class PlatformerScene extends Phaser.Scene {
   private cameraCreated = false
   private startTime = 0
   private levelCompleteX = 5000
+  private isOver = false
 
   constructor(callbacks?: GameCallbacks) {
     super('Platformer')
@@ -50,8 +51,14 @@ export class PlatformerScene extends Phaser.Scene {
     this.groundLayer = this.physics.add.staticGroup()
     this.gems = this.physics.add.group()
 
-    // Generate level platforms
-    this.generateLevel()
+    // Ensure a 1x1 pixel texture exists for scalable platform sprites
+    if (!this.textures.exists('pixel')) {
+      const g0 = this.add.graphics()
+      g0.fillStyle(0xffffff, 1)
+      g0.fillRect(0, 0, 1, 1)
+      g0.generateTexture('pixel', 1, 1)
+      g0.destroy()
+    }
 
     // Player
     this.player = this.physics.add.sprite(80, 0, '')
@@ -79,17 +86,44 @@ export class PlatformerScene extends Phaser.Scene {
     this.keySpace = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE)
     this.keyR = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.R)
 
+    // Generate level platforms and enemies (after player exists)
+    this.generateLevel()
+
     // Collisions
     this.physics.add.collider(this.player, this.groundLayer)
-    this.physics.add.collider(this.enemies.map(e => e.sprite), this.groundLayer)
 
-    // Overlaps
+    // Add overlaps between player and enemies now that both exist
+    for (const e of this.enemies) {
+      this.physics.add.overlap(this.player, e.sprite, () => this.triggerGameOver())
+    }
+
+    // Overlaps for gems
     this.physics.add.overlap(this.player, this.gems, (_p, g2) => {
       const gem = g2 as Phaser.Types.Physics.Arcade.SpriteWithDynamicBody
       gem.disableBody(true, true)
     })
 
     this.startTime = performance.now()
+
+    // Expose a minimal testing API for e2e tests
+    const w = window as Window & {
+      PLATFORMER_TEST?: {
+        getPlayerX: () => number
+        setPlayerX: (x: number) => void
+        getLevelEndX: () => number
+        completeLevel: () => void
+      }
+    }
+    w.PLATFORMER_TEST = {
+      getPlayerX: () => (this.player ? this.player.x : 0),
+      setPlayerX: (x: number) => {
+        if (this.player) this.player.x = x
+      },
+      getLevelEndX: () => this.levelCompleteX,
+      completeLevel: () => {
+        this.triggerLevelComplete()
+      },
+    }
 
     // Camera
     this.cameras.main.setBounds(0, 0, this.levelCompleteX + 800, 1200)
@@ -98,11 +132,14 @@ export class PlatformerScene extends Phaser.Scene {
   }
 
   private generateLevel() {
-    // helper to create a platform
+    // helper to create a platform using a scalable static image
     const platform = (x: number, y: number, w: number, color: number) => {
-      const rect = this.add.rectangle(x + w / 2, y, w, 24, color).setOrigin(0.5, 1)
-      const st = this.groundLayer.add(rect) as unknown as Phaser.Physics.Arcade.Image
-      st.refreshBody()
+      const img = this.physics.add.staticImage(x + w / 2, y, 'pixel')
+      img.setOrigin(0.5, 1)
+      img.setDisplaySize(w, 24)
+      img.setTint(color)
+      img.refreshBody()
+      this.groundLayer.add(img)
     }
 
     // Ground floor
@@ -119,27 +156,27 @@ export class PlatformerScene extends Phaser.Scene {
 
       // Gem above platform
       const gem = this.gems.create(x + length / 2, height - 60, '') as Phaser.Types.Physics.Arcade.SpriteWithDynamicBody
-      const g = this.add.graphics()
-      g.fillStyle(0xffffff, 1)
-      g.fillTriangle(16, 0, 32, 20, 0, 20)
-      g.fillStyle(0x74b9ff, 1)
-      g.fillTriangle(16, 32, 32, 20, 0, 20)
+      const g1 = this.add.graphics()
+      g1.fillStyle(0xffffff, 1)
+      g1.fillTriangle(16, 0, 32, 20, 0, 20)
+      g1.fillStyle(0x74b9ff, 1)
+      g1.fillTriangle(16, 32, 32, 20, 0, 20)
       const key = `gem_${i}`
-      g.generateTexture(key, 32, 32)
-      g.destroy()
+      g1.generateTexture(key, 32, 32)
+      g1.destroy()
       gem.setTexture(key)
       gem.body!.allowGravity = false
     }
 
     // Enemies variety
     const makeEnemyTexture = (key: string, color: number) => {
-      const g = this.add.graphics()
-      g.fillStyle(color, 1)
-      g.fillRoundedRect(0, 0, 40, 28, 8)
-      g.lineStyle(3, 0x2d3436)
-      g.strokeRoundedRect(0, 0, 40, 28, 8)
-      g.generateTexture(key, 40, 28)
-      g.destroy()
+      const gg = this.add.graphics()
+      gg.fillStyle(color, 1)
+      gg.fillRoundedRect(0, 0, 40, 28, 8)
+      gg.lineStyle(3, 0x2d3436)
+      gg.strokeRoundedRect(0, 0, 40, 28, 8)
+      gg.generateTexture(key, 40, 28)
+      gg.destroy()
     }
     makeEnemyTexture('enemyRed', 0xff7675)
     makeEnemyTexture('enemyGreen', 0x55efc4)
@@ -153,8 +190,6 @@ export class PlatformerScene extends Phaser.Scene {
       ;(s.body as Phaser.Physics.Arcade.Body).setSize(36, 24)
       this.enemies.push({ sprite: s, kind, patrolMinX: x - 120, patrolMaxX: x + 120, baseY: y - 20 })
       this.physics.add.collider(s, this.groundLayer)
-      // Overlap with player -> game over
-      this.physics.add.overlap(this.player, s, () => this.triggerGameOver())
     }
 
     // Place enemies across the level
@@ -167,22 +202,21 @@ export class PlatformerScene extends Phaser.Scene {
   }
 
   private triggerGameOver() {
+    if (this.isOver) return
+    this.isOver = true
     const end = performance.now()
     this.callbacks?.onGameOver?.((end - this.startTime) / 1000)
-    this.scene.restart()
-    this.callbacks?.onRestart?.()
-    this.startTime = performance.now()
   }
 
   private triggerLevelComplete() {
+    if (this.isOver) return
+    this.isOver = true
     const end = performance.now()
     this.callbacks?.onLevelComplete?.((end - this.startTime) / 1000)
-    this.scene.restart()
-    this.callbacks?.onRestart?.()
-    this.startTime = performance.now()
   }
 
   update(time: number, delta: number) {
+    if (this.isOver) return
     const dt = delta / 1000
 
     // Movement
