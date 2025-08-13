@@ -42,3 +42,16 @@
   list-style: disc;
   padding-left: 1.25rem;
 }
+
+.tile.empty {
+  background: #1e1e1e;
+  border: 1px dashed #444;
+}
+.tile.occupied {
+  background: #2e2e2e;
+  border: 1px solid #555;
+}
+.tile:hover { outline: 2px solid #646cff; }
+.build-item.selected {
+  outline: 2px solid #646cff;
+}

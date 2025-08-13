@@ -27,6 +27,7 @@ export interface BuildingInstance {
   id: string;
   kind: BuildingKind;
   placedAtTick: number;
+  position?: Position;
 }
 
 export interface CityStats {
@@ -55,6 +56,8 @@ export interface GameState {
   buildings: BuildingInstance[];
   stats: CityStats;
   messages: string[];
+  map: MapGrid;
+  difficulty: Difficulty;
 }
 
 export type PurchaseResult =
@@ -77,5 +80,30 @@ export interface SerializedStateV1 extends GameState {
 }
 
 export type SerializedState = SerializedStateV1;
+
+export interface Position {
+  x: number;
+  y: number;
+}
+
+export interface MapGrid {
+  width: number;
+  height: number;
+  // row-major building ids (or null for empty)
+  tiles: (string | null)[];
+}
+
+export type Difficulty = 'easy' | 'normal' | 'hard';
+
+export interface DifficultySettings {
+  startingResources: Resources;
+  baseIncomePerTick: Resources;
+  costMultiplier: number;
+  upkeepMultiplier: number;
+  providesMultiplier: number;
+  eventChance: number;
+  resourceFloors: Resources;
+  growthBonus: number;
+}
 
 
