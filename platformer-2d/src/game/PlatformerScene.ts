@@ -34,11 +34,9 @@ export class PlatformerScene extends Phaser.Scene {
   preload() {}
 
   create() {
-    // Background gradient layers
     this.add.rectangle(0, 0, 10000, 4000, 0x74b9ff).setOrigin(0)
     this.add.rectangle(0, 0, 10000, 1800, 0xa29bfe).setOrigin(0).setAlpha(0.35)
 
-    // Create parallax hills
     for (let i = 0; i < 30; i += 1) {
       const baseX = i * 350 + Phaser.Math.Between(-50, 50)
       const radius = Phaser.Math.Between(140, 240)
@@ -47,11 +45,9 @@ export class PlatformerScene extends Phaser.Scene {
       hill.setAlpha(0.35)
     }
 
-    // Physics groups
     this.groundLayer = this.physics.add.staticGroup()
     this.gems = this.physics.add.group()
 
-    // Ensure a 1x1 pixel texture exists for scalable platform sprites
     if (!this.textures.exists('pixel')) {
       const g0 = this.add.graphics()
       g0.fillStyle(0xffffff, 1)
@@ -60,7 +56,6 @@ export class PlatformerScene extends Phaser.Scene {
       g0.destroy()
     }
 
-    // Player
     this.player = this.physics.add.sprite(80, 0, '')
     this.player.setCircle(16)
     this.player.setTint(0xffffff)
@@ -68,7 +63,6 @@ export class PlatformerScene extends Phaser.Scene {
     this.player.setDragX(1000)
     this.player.setMaxVelocity(520, 1200)
 
-    // Render player with a colorful shape using Graphics texture
     const g = this.add.graphics()
     g.fillStyle(0xffd166, 1)
     g.fillCircle(16, 16, 16)
@@ -78,7 +72,6 @@ export class PlatformerScene extends Phaser.Scene {
     g.destroy()
     this.player.setTexture('playerTex')
 
-    // Controls
     this.cursors = this.input.keyboard!.createCursorKeys()
     this.keyW = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.W)
     this.keyA = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.A)
@@ -86,18 +79,14 @@ export class PlatformerScene extends Phaser.Scene {
     this.keySpace = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE)
     this.keyR = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.R)
 
-    // Generate level platforms and enemies (after player exists)
     this.generateLevel()
 
-    // Collisions
     this.physics.add.collider(this.player, this.groundLayer)
 
-    // Add overlaps between player and enemies now that both exist
     for (const e of this.enemies) {
       this.physics.add.overlap(this.player, e.sprite, () => this.triggerGameOver())
     }
 
-    // Overlaps for gems
     this.physics.add.overlap(this.player, this.gems, (_p, g2) => {
       const gem = g2 as Phaser.Types.Physics.Arcade.SpriteWithDynamicBody
       gem.disableBody(true, true)
@@ -105,7 +94,6 @@ export class PlatformerScene extends Phaser.Scene {
 
     this.startTime = performance.now()
 
-    // Expose a minimal testing API for e2e tests
     const w = window as Window & {
       PLATFORMER_TEST?: {
         getPlayerX: () => number
@@ -125,14 +113,50 @@ export class PlatformerScene extends Phaser.Scene {
       },
     }
 
-    // Camera
     this.cameras.main.setBounds(0, 0, this.levelCompleteX + 800, 1200)
     this.cameras.main.startFollow(this.player, true, 0.08, 0.08, -250, 150)
     this.cameraCreated = true
   }
 
+  private ensureExplosionTexture(): void {
+    if (this.textures.exists('spark')) return
+    const g = this.add.graphics()
+    const size = 6
+    g.fillStyle(0xffffff, 1)
+    g.fillCircle(size / 2, size / 2, size / 2)
+    g.generateTexture('spark', size, size)
+    g.destroy()
+  }
+
+  private spawnExplosion(x: number, y: number): void {
+    this.ensureExplosionTexture()
+    const hue = Phaser.Math.FloatBetween(0, 1)
+    const color = Phaser.Display.Color.HSVToRGB(hue, 0.8, 1).color
+    const particles = 32
+    for (let i = 0; i < particles; i += 1) {
+      const img = this.add.image(x, y, 'spark')
+      img.setTint(color)
+      img.setBlendMode(Phaser.BlendModes.ADD)
+      img.setScale(Phaser.Math.FloatBetween(0.6, 1.4))
+      const angle = Phaser.Math.FloatBetween(0, Math.PI * 2)
+      const speed = Phaser.Math.FloatBetween(120, 280)
+      const dx = Math.cos(angle) * speed
+      const dy = Math.sin(angle) * speed + 300 // gravity pull
+      this.tweens.add({
+        targets: img,
+        x: x + dx,
+        y: y + dy,
+        alpha: 0,
+        scale: 0,
+        duration: Phaser.Math.Between(450, 900),
+        ease: 'Quad.easeOut',
+        onComplete: () => img.destroy(),
+      })
+    }
+    this.cameras.main.shake(200, 0.01)
+  }
+
   private generateLevel() {
-    // helper to create a platform using a scalable static image
     const platform = (x: number, y: number, w: number, color: number) => {
       const img = this.physics.add.staticImage(x + w / 2, y, 'pixel')
       img.setOrigin(0.5, 1)
@@ -142,10 +166,8 @@ export class PlatformerScene extends Phaser.Scene {
       this.groundLayer.add(img)
     }
 
-    // Ground floor
     platform(0, 720, this.levelCompleteX, 0x2d3436)
 
-    // Floating colorful platforms with patterns
     const palette = [0x00cec9, 0x81ecec, 0x55efc4, 0xfd79a8, 0xfeca57, 0xa29bfe]
     for (let i = 0; i < 26; i += 1) {
       const length = Phaser.Math.Between(140, 320)
@@ -154,7 +176,6 @@ export class PlatformerScene extends Phaser.Scene {
       const x = 300 + i * (length + gap)
       platform(x, height, length, palette[i % palette.length])
 
-      // Gem above platform
       const gem = this.gems.create(x + length / 2, height - 60, '') as Phaser.Types.Physics.Arcade.SpriteWithDynamicBody
       const g1 = this.add.graphics()
       g1.fillStyle(0xffffff, 1)
@@ -168,7 +189,6 @@ export class PlatformerScene extends Phaser.Scene {
       gem.body!.allowGravity = false
     }
 
-    // Enemies variety
     const makeEnemyTexture = (key: string, color: number) => {
       const gg = this.add.graphics()
       gg.fillStyle(color, 1)
@@ -192,7 +212,6 @@ export class PlatformerScene extends Phaser.Scene {
       this.physics.add.collider(s, this.groundLayer)
     }
 
-    // Place enemies across the level
     for (let i = 0; i < 22; i += 1) {
       const x = 400 + i * 220
       const y = Phaser.Math.Between(420, 700)
@@ -204,6 +223,8 @@ export class PlatformerScene extends Phaser.Scene {
   private triggerGameOver() {
     if (this.isOver) return
     this.isOver = true
+    this.spawnExplosion(this.player.x, this.player.y)
+    this.player.disableBody(true, true)
     const end = performance.now()
     this.callbacks?.onGameOver?.((end - this.startTime) / 1000)
   }
@@ -219,7 +240,6 @@ export class PlatformerScene extends Phaser.Scene {
     if (this.isOver) return
     const dt = delta / 1000
 
-    // Movement
     const left = this.cursors.left?.isDown || this.keyA.isDown
     const right = this.cursors.right?.isDown || this.keyD.isDown
     const jumpPressed = this.cursors.up?.isDown || this.keyW.isDown || this.keySpace.isDown
@@ -249,16 +269,13 @@ export class PlatformerScene extends Phaser.Scene {
       this.triggerGameOver()
     }
 
-    // Enemies AI
     for (const e of this.enemies) {
       const eb = e.sprite.body as Phaser.Physics.Arcade.Body
       if (e.kind === 'walker') {
-        // patrol left-right
         if (!eb.velocity.x) eb.setVelocityX(120)
         if (e.sprite.x < e.patrolMinX) eb.setVelocityX(120)
         if (e.sprite.x > e.patrolMaxX) eb.setVelocityX(-120)
       } else if (e.kind === 'hopper') {
-        // periodic hops
         if (eb.blocked.down && Phaser.Math.Between(0, 60) === 0) {
           eb.setVelocityY(-420)
         }
@@ -266,30 +283,25 @@ export class PlatformerScene extends Phaser.Scene {
         if (e.sprite.x < e.patrolMinX) eb.setVelocityX(100)
         if (e.sprite.x > e.patrolMaxX) eb.setVelocityX(-100)
       } else if (e.kind === 'flyer') {
-        // hover sine wave
         const speed = 80
         eb.setAllowGravity(false)
         e.sprite.x += speed * dt * (Math.sin(time / 500 + e.baseY) > 0 ? 1 : -1)
         e.sprite.y = e.baseY + Math.sin(time / 400 + e.patrolMinX) * 18
       }
 
-      // Player overlap double-check (some flyers use manual motion)
       if (Phaser.Geom.Intersects.RectangleToRectangle(this.player.getBounds(), e.sprite.getBounds())) {
         this.triggerGameOver()
       }
     }
 
-    // Finish condition
     if (this.player.x >= this.levelCompleteX) {
       this.triggerLevelComplete()
     }
 
-    // Keep player above void
     if (this.player.y > 1200) {
       this.triggerGameOver()
     }
 
-    // Sky color shift for interest
     if (this.cameraCreated) {
       const cam = this.cameras.main
       const hue = Phaser.Math.Wrap(time / 20000, 0, 1)
